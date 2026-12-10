@@ -34,13 +34,13 @@ jobs:
           npm install
           npx cap add android
 
-      - name: Configure Icons & Permissions
+      - name: Configure HD Icons & Permissions
         run: |
           pip install pillow -q
           python3 - << 'PY'
           import os
           from PIL import Image
-          icon = Image.open("www/icon-512.png").convert("RGBA")
+          icon = Image.open("www/icon-1024.png").convert("RGBA")
           res_dir = "android/app/src/main/res"
           for d, sz in {"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}.items():
               mdir = os.path.join(res_dir, f"mipmap-{d}")
@@ -48,7 +48,17 @@ jobs:
               r = icon.resize((sz, sz), Image.Resampling.LANCZOS)
               r.save(os.path.join(mdir, "ic_launcher.png"), "PNG")
               r.save(os.path.join(mdir, "ic_launcher_round.png"), "PNG")
-              r.save(os.path.join(mdir, "ic_launcher_foreground.png"), "PNG")
+          for d, sz in {"mdpi":108,"hdpi":162,"xhdpi":216,"xxhdpi":324,"xxxhdpi":432}.items():
+              mdir = os.path.join(res_dir, f"mipmap-{d}")
+              os.makedirs(mdir, exist_ok=True)
+              fg = Image.new("RGBA", (sz, sz), (255, 255, 255, 255))
+              inner = int(sz * 0.68)
+              r = icon.resize((inner, inner), Image.Resampling.LANCZOS)
+              fg.paste(r, ((sz - inner) // 2, (sz - inner) // 2), r)
+              fg.save(os.path.join(mdir, "ic_launcher_foreground.png"), "PNG")
+          bg_xml = os.path.join(res_dir, "values", "ic_launcher_background.xml")
+          os.makedirs(os.path.dirname(bg_xml), exist_ok=True)
+          open(bg_xml, "w", encoding="utf-8").write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#FFFFFF</color>\n</resources>\n')
           mp = "android/app/src/main/AndroidManifest.xml"
           m = open(mp, encoding="utf-8").read()
           p = '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />'
