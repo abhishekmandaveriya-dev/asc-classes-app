@@ -36,32 +36,26 @@ jobs:
 
       - name: Configure Icons & Permissions
         run: |
+          pip install pillow -q
           python3 - << 'PY'
           import os
           from PIL import Image
-
           icon = Image.open("www/icon-512.png").convert("RGBA")
           res_dir = "android/app/src/main/res"
-          sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
-          for d, sz in sizes.items():
+          for d, sz in {"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}.items():
               mdir = os.path.join(res_dir, f"mipmap-{d}")
               os.makedirs(mdir, exist_ok=True)
-              resized = icon.resize((sz, sz), Image.Resampling.LANCZOS)
-              resized.save(os.path.join(mdir, "ic_launcher.png"), "PNG")
-              resized.save(os.path.join(mdir, "ic_launcher_round.png"), "PNG")
-              resized.save(os.path.join(mdir, "ic_launcher_foreground.png"), "PNG")
-
-          manifest_path = "android/app/src/main/AndroidManifest.xml"
-          with open(manifest_path, "r", encoding="utf-8") as f:
-              m = f.read()
-          perms = '''    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />'''
+              r = icon.resize((sz, sz), Image.Resampling.LANCZOS)
+              r.save(os.path.join(mdir, "ic_launcher.png"), "PNG")
+              r.save(os.path.join(mdir, "ic_launcher_round.png"), "PNG")
+              r.save(os.path.join(mdir, "ic_launcher_foreground.png"), "PNG")
+          mp = "android/app/src/main/AndroidManifest.xml"
+          m = open(mp, encoding="utf-8").read()
+          p = '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />'
           if "android.permission.CAMERA" not in m:
-              m = m.replace('<uses-permission android:name="android.permission.INTERNET" />', perms)
+              m = m.replace('<uses-permission android:name="android.permission.INTERNET" />', p)
           m = m.replace('android:screenOrientation="portrait"', 'android:screenOrientation="unspecified"')
-          with open(manifest_path, "w", encoding="utf-8") as f:
-              f.write(m)
+          open(mp, "w", encoding="utf-8").write(m)
           PY
 
       - name: Sync & Build APK
