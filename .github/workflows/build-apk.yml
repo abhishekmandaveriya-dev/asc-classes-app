@@ -1,0 +1,79 @@
+name: Build ASC Classes APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Unzip App Package
+        run: |
+          if [ -f asc-classes-android-app.zip ]; then
+            unzip -o asc-classes-android-app.zip
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Capacitor & Generate Android Project
+        run: |
+          npm install
+          npx cap add android
+
+      - name: Configure Icons & Permissions
+        run: |
+          python3 - << 'PY'
+          import os
+          from PIL import Image
+
+          icon = Image.open("www/icon-512.png").convert("RGBA")
+          res_dir = "android/app/src/main/res"
+          sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
+          for d, sz in sizes.items():
+              mdir = os.path.join(res_dir, f"mipmap-{d}")
+              os.makedirs(mdir, exist_ok=True)
+              resized = icon.resize((sz, sz), Image.Resampling.LANCZOS)
+              resized.save(os.path.join(mdir, "ic_launcher.png"), "PNG")
+              resized.save(os.path.join(mdir, "ic_launcher_round.png"), "PNG")
+              resized.save(os.path.join(mdir, "ic_launcher_foreground.png"), "PNG")
+
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              m = f.read()
+          perms = '''    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />'''
+          if "android.permission.CAMERA" not in m:
+              m = m.replace('<uses-permission android:name="android.permission.INTERNET" />', perms)
+          m = m.replace('android:screenOrientation="portrait"', 'android:screenOrientation="unspecified"')
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(m)
+          PY
+
+      - name: Sync & Build APK
+        run: |
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../ASC-Classes.apk
+
+      - name: Upload ASC-Classes.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASC-Classes-APK
+          path: ASC-Classes.apk
