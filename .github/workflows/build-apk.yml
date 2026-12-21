@@ -37,6 +37,7 @@ jobs:
 
       - name: Configure Icons, Permissions & In-App Updater Plugin
         run: |
+          pip install --quiet pillow
           python3 - << 'PY'
           import os, shutil
           from PIL import Image
