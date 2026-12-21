@@ -32,49 +32,94 @@ jobs:
       - name: Install Capacitor & Generate Android Project
         run: |
           npm install
+          rm -rf android
           npx cap add android
 
-      - name: Configure HD Icons & Permissions
+      - name: Configure Icons, Permissions & In-App Updater Plugin
         run: |
-          pip install pillow -q
           python3 - << 'PY'
-          import os
+          import os, shutil
           from PIL import Image
-          icon = Image.open("www/icon-1024.png").convert("RGBA")
-          res_dir = "android/app/src/main/res"
-          for d, sz in {"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}.items():
-              mdir = os.path.join(res_dir, f"mipmap-{d}")
-              os.makedirs(mdir, exist_ok=True)
-              r = icon.resize((sz, sz), Image.Resampling.LANCZOS)
-              r.save(os.path.join(mdir, "ic_launcher.png"), "PNG")
-              r.save(os.path.join(mdir, "ic_launcher_round.png"), "PNG")
-          for d, sz in {"mdpi":108,"hdpi":162,"xhdpi":216,"xxhdpi":324,"xxxhdpi":432}.items():
-              mdir = os.path.join(res_dir, f"mipmap-{d}")
-              os.makedirs(mdir, exist_ok=True)
-              fg = Image.new("RGBA", (sz, sz), (255, 255, 255, 255))
-              inner = int(sz * 0.68)
-              r = icon.resize((inner, inner), Image.Resampling.LANCZOS)
-              fg.paste(r, ((sz - inner) // 2, (sz - inner) // 2), r)
-              fg.save(os.path.join(mdir, "ic_launcher_foreground.png"), "PNG")
-          bg_xml = os.path.join(res_dir, "values", "ic_launcher_background.xml")
-          os.makedirs(os.path.dirname(bg_xml), exist_ok=True)
-          open(bg_xml, "w", encoding="utf-8").write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#FFFFFF</color>\n</resources>\n')
-          mp = "android/app/src/main/AndroidManifest.xml"
-          m = open(mp, encoding="utf-8").read()
-          p = '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />'
-          if "android.permission.CAMERA" not in m:
-              m = m.replace('<uses-permission android:name="android.permission.INTERNET" />', p)
+
+          if os.path.exists("www/icon-1024.png"):
+              icon = Image.open("www/icon-1024.png").convert("RGBA")
+              res_dir = "android/app/src/main/res"
+              sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
+              fg_sizes = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}
+              for d, sz in sizes.items():
+                  mdir = os.path.join(res_dir, f"mipmap-{d}")
+                  os.makedirs(mdir, exist_ok=True)
+                  resized = icon.resize((sz, sz), Image.Resampling.LANCZOS)
+                  resized.save(os.path.join(mdir, "ic_launcher.png"), "PNG")
+                  resized.save(os.path.join(mdir, "ic_launcher_round.png"), "PNG")
+                  fsz_full = fg_sizes[d]
+                  fg = Image.new("RGBA", (fsz_full, fsz_full), (20, 32, 74, 255))
+                  fsz = int(round(fsz_full * 0.72))
+                  fg_logo = icon.resize((fsz, fsz), Image.Resampling.LANCZOS)
+                  off = (fsz_full - fsz) // 2
+                  fg.paste(fg_logo, (off, off), fg_logo)
+                  fg.save(os.path.join(mdir, "ic_launcher_foreground.png"), "PNG")
+
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              m = f.read()
+          perms = (
+              '    <uses-permission android:name="android.permission.INTERNET" />\n'
+              '    <uses-permission android:name="android.permission.CAMERA" />\n'
+              '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
+              '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n'
+              '    <uses-feature android:name="android.hardware.camera" android:required="false" />'
+          )
+          if "REQUEST_INSTALL_PACKAGES" not in m:
+              m = m.replace('<uses-permission android:name="android.permission.INTERNET" />', perms)
           m = m.replace('android:screenOrientation="portrait"', 'android:screenOrientation="unspecified"')
-          open(mp, "w", encoding="utf-8").write(m)
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(m)
+
+          fp_dir = "android/app/src/main/res/xml"
+          os.makedirs(fp_dir, exist_ok=True)
+          fp_path = os.path.join(fp_dir, "file_paths.xml")
+          with open(fp_path, "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n    <external-path name="my_images" path="." />\n    <cache-path name="my_cache_images" path="." />\n    <external-files-path name="asc_updates" path="Download" />\n</paths>\n')
+
+          java_dir = "android/app/src/main/java/com/ascclasses/app"
+          os.makedirs(java_dir, exist_ok=True)
+          src_plugin = "android_src/AscUpdaterPlugin.java"
+          if not os.path.exists(src_plugin):
+              raise SystemExit("ERROR: android_src/AscUpdaterPlugin.java not found after unzip!")
+          shutil.copy2(src_plugin, os.path.join(java_dir, "AscUpdaterPlugin.java"))
+
+          main_act = os.path.join(java_dir, "MainActivity.java")
+          with open(main_act, "r", encoding="utf-8") as f:
+              ma = f.read()
+          if "AscUpdaterPlugin" not in ma:
+              if "onCreate(" in ma:
+                  ma = ma.replace("super.onCreate(savedInstanceState);", "registerPlugin(AscUpdaterPlugin.class);\n    super.onCreate(savedInstanceState);")
+              else:
+                  ma = ma.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {\n  @Override\n  public void onCreate(android.os.Bundle savedInstanceState) {\n    registerPlugin(AscUpdaterPlugin.class);\n    super.onCreate(savedInstanceState);\n  }")
+          with open(main_act, "w", encoding="utf-8") as f:
+              f.write(ma)
+          print("AscUpdaterPlugin copied & registered OK!")
           PY
 
       - name: Sync & Build APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           npx cap sync android
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../ASC-Classes.apk
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > app/asc-release.keystore
+            ./gradlew assembleRelease -Pandroid.injected.signing.store.file="$(pwd)/app/asc-release.keystore" -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" -Pandroid.injected.signing.key.alias="$KEY_ALIAS" -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+            cp app/build/outputs/apk/release/app-release.apk ../ASC-Classes.apk
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ../ASC-Classes.apk
+          fi
 
       - name: Upload ASC-Classes.apk
         uses: actions/upload-artifact@v4
