@@ -35,7 +35,7 @@ jobs:
           rm -rf android
           npx cap add android
 
-      - name: Configure Icons, Permissions & In-App Updater Plugin
+      - name: Configure Icons, Push, Permissions & In-App Updater Plugin
         run: |
           pip install --quiet pillow
           python3 - << 'PY'
@@ -61,6 +61,10 @@ jobs:
                   fg.paste(fg_logo, (off, off), fg_logo)
                   fg.save(os.path.join(mdir, "ic_launcher_foreground.png"), "PNG")
 
+          if os.path.exists("android_src/google-services.json"):
+              shutil.copy2("android_src/google-services.json", "android/app/google-services.json")
+              print("google-services.json copied!")
+
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           with open(manifest_path, "r", encoding="utf-8") as f:
               m = f.read()
@@ -79,16 +83,12 @@ jobs:
 
           fp_dir = "android/app/src/main/res/xml"
           os.makedirs(fp_dir, exist_ok=True)
-          fp_path = os.path.join(fp_dir, "file_paths.xml")
-          with open(fp_path, "w", encoding="utf-8") as f:
+          with open(os.path.join(fp_dir, "file_paths.xml"), "w", encoding="utf-8") as f:
               f.write('<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n    <external-path name="my_images" path="." />\n    <cache-path name="my_cache_images" path="." />\n    <external-files-path name="asc_updates" path="Download" />\n</paths>\n')
 
           java_dir = "android/app/src/main/java/com/ascclasses/app"
           os.makedirs(java_dir, exist_ok=True)
-          src_plugin = "android_src/AscUpdaterPlugin.java"
-          if not os.path.exists(src_plugin):
-              raise SystemExit("ERROR: android_src/AscUpdaterPlugin.java not found after unzip!")
-          shutil.copy2(src_plugin, os.path.join(java_dir, "AscUpdaterPlugin.java"))
+          shutil.copy2("android_src/AscUpdaterPlugin.java", os.path.join(java_dir, "AscUpdaterPlugin.java"))
 
           main_act = os.path.join(java_dir, "MainActivity.java")
           with open(main_act, "r", encoding="utf-8") as f:
@@ -100,7 +100,6 @@ jobs:
                   ma = ma.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {\n  @Override\n  public void onCreate(android.os.Bundle savedInstanceState) {\n    registerPlugin(AscUpdaterPlugin.class);\n    super.onCreate(savedInstanceState);\n  }")
           with open(main_act, "w", encoding="utf-8") as f:
               f.write(ma)
-          print("AscUpdaterPlugin copied & registered OK!")
           PY
 
       - name: Sync & Build APK
